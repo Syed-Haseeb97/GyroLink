@@ -19,6 +19,12 @@ object GyroRuntimeState {
     private val _serviceRunning = MutableStateFlow(false)
     val serviceRunning: StateFlow<Boolean> = _serviceRunning.asStateFlow()
 
+    /** Live preview deltas for the sensitivity preview crosshair (not consumed by accessibility). */
+    private val _previewDx = MutableStateFlow(0f)
+    private val _previewDy = MutableStateFlow(0f)
+    val previewDx: StateFlow<Float> = _previewDx.asStateFlow()
+    val previewDy: StateFlow<Float> = _previewDy.asStateFlow()
+
     /** Pixel deltas produced by GyroEngine; consumed by AccessibilityService. */
     @Volatile
     var pendingDx: Float = 0f
@@ -60,5 +66,10 @@ object GyroRuntimeState {
     fun addDeltas(dx: Float, dy: Float) {
         pendingDx += dx
         pendingDy += dy
+    }
+
+    fun setPreviewDeltas(dx: Float, dy: Float) {
+        _previewDx.value = dx
+        _previewDy.value = dy
     }
 }

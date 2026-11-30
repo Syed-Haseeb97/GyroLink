@@ -15,6 +15,7 @@ import kotlin.math.abs
  * and sensitivity, then pushes pixel deltas into [GyroRuntimeState].
  *
  * Also supports a short sample-based bias calibration while the device is held still.
+ * Always updates preview deltas for the settings sensitivity preview.
  */
 class GyroEngine(context: Context) : SensorEventListener {
 
@@ -52,6 +53,7 @@ class GyroEngine(context: Context) : SensorEventListener {
         smoothX = 0f
         smoothY = 0f
         calibrating = false
+        GyroRuntimeState.setPreviewDeltas(0f, 0f)
     }
 
     fun updateSettings(s: AppSettings) {
@@ -67,7 +69,6 @@ class GyroEngine(context: Context) : SensorEventListener {
             onComplete(0f, 0f, 0f)
             return
         }
-        // Ensure listener is registered
         sensorManager.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME)
         calibrating = true
         calibSumX = 0.0
@@ -81,7 +82,6 @@ class GyroEngine(context: Context) : SensorEventListener {
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
 
-        // Calibration path: accumulate raw samples, ignore aiming
         if (calibrating) {
             calibSumX += event.values[0]
             calibSumY += event.values[1]
@@ -99,8 +99,6 @@ class GyroEngine(context: Context) : SensorEventListener {
             return
         }
 
-        if (!GyroRuntimeState.aimingEnabled.value) return
-
         val now = event.timestamp
         if (lastTimestampNs == 0L) {
             lastTimestampNs = now
@@ -108,38 +106,36 @@ class GyroEngine(context: Context) : SensorEventListener {
         }
         val dt = (now - lastTimestampNs) / 1_000_000_000f
         lastTimestampNs = now
-        if (dt <= 0f || dt > 0.1f) return // ignore huge jumps
+        if (dt <= 0f || dt > 0.1f) return
 
-        // Raw rad/s, subtract bias
         val gx = event.values[0] - settings.biasX
         val gy = event.values[1] - settings.biasY
-        // gz reserved for future use
 
-        // Remap according to display rotation so that tilting the phone always feels natural
         val rotation = displayRotation()
-
         val (rx, ry) = when (rotation) {
             Surface.ROTATION_90 -> Pair(gy, -gx)
             Surface.ROTATION_180 -> Pair(-gx, -gy)
             Surface.ROTATION_270 -> Pair(-gy, gx)
-            else -> Pair(gx, gy) // ROTATION_0
+            else -> Pair(gx, gy)
         }
 
-        // Deadzone
         val dxRaw = if (abs(rx) < settings.deadzone) 0f else rx
         val dyRaw = if (abs(ry) < settings.deadzone) 0f else ry
 
-        // EMA smoothing (alpha = 1 - smoothing)
         val alpha = (1f - settings.smoothing).coerceIn(0.05f, 1f)
         smoothX = smoothX + alpha * (dxRaw - smoothX)
         smoothY = smoothY + alpha * (dyRaw - smoothY)
 
         var pixelDx = smoothX * dt * basePixelScale * settings.sensitivityX
         var pixelDy = smoothY * dt * basePixelScale * settings.sensitivityY
-
         if (settings.invertY) pixelDy = -pixelDy
 
-        GyroRuntimeState.addDeltas(pixelDx, pixelDy)
+        // Always feed preview (for settings UI), even when not aiming
+        GyroRuntimeState.setPreviewDeltas(pixelDx, pixelDy)
+
+        if (GyroRuntimeState.aimingEnabled.value) {
+            GyroRuntimeState.addDeltas(pixelDx, pixelDy)
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

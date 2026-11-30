@@ -9,7 +9,6 @@ import android.util.DisplayMetrics
 import android.view.accessibility.AccessibilityEvent
 import com.gyrolink.app.engine.GyroRuntimeState
 import kotlin.math.abs
-import kotlin.math.hypot
 
 /**
  * Injects continuous touch-drag gestures inside the user-defined look region.
@@ -24,7 +23,8 @@ class GyroAccessibilityService : AccessibilityService() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private val tickMs = 16L // ~60 Hz
+    /** ~12 ms ≈ 80 Hz for lower perceived latency. */
+    private val tickMs = 12L
 
     private var fingerX = 0f
     private var fingerY = 0f
@@ -56,14 +56,13 @@ class GyroAccessibilityService : AccessibilityService() {
     private fun processDeltas() {
         if (!GyroRuntimeState.aimingEnabled.value) {
             if (isGestureActive) {
-                // Lift finger when aiming stops
                 isGestureActive = false
             }
             return
         }
 
         val (dx, dy) = GyroRuntimeState.consumeDeltas()
-        if (abs(dx) < 0.3f && abs(dy) < 0.3f) return
+        if (abs(dx) < 0.2f && abs(dy) < 0.2f) return
 
         val metrics = resources.displayMetrics
         val settings = GyroRuntimeState.settings.value
@@ -75,7 +74,7 @@ class GyroAccessibilityService : AccessibilityService() {
 
         val centerX = (left + right) / 2f
         val centerY = (top + bottom) / 2f
-        val margin = 24f
+        val margin = 20f
 
         if (!isGestureActive) {
             fingerX = centerX
@@ -91,6 +90,7 @@ class GyroAccessibilityService : AccessibilityService() {
             lineTo(nextX, nextY)
         }
 
+        // willContinue = true keeps the stroke continuous across frames
         val stroke = GestureDescription.StrokeDescription(path, 0, tickMs, true)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
@@ -99,7 +99,6 @@ class GyroAccessibilityService : AccessibilityService() {
                 fingerX = nextX
                 fingerY = nextY
 
-                // Recenter if we are close to the boundary so the player can keep turning
                 val nearEdge = nextX <= left + margin * 2 ||
                         nextX >= right - margin * 2 ||
                         nextY <= top + margin * 2 ||
@@ -107,7 +106,7 @@ class GyroAccessibilityService : AccessibilityService() {
                 if (nearEdge) {
                     fingerX = centerX
                     fingerY = centerY
-                    isGestureActive = false // next tick will start a fresh stroke from center
+                    isGestureActive = false
                 }
             }
 
