@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import androidx.compose.ui.modifier.modifier as ComposeModifier
+import androidx.compose.ui.Modifier.\u004dodifier as ComposeModifier
 
 class MainActivity : ComponentActivity() {
 
