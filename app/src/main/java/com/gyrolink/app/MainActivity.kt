@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -49,15 +49,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier.Modifier
+import androidx.compose.ui.Modifier.modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
 import com.gyrolink.app.data.AppSettings
+import com.gyrolink.app.data.SettingsRepository
 import com.gyrolink.app.engine.GyroRuntimeState
 import com.gyrolink.app.service.GyroForegroundService
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -84,7 +82,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GyroLinkScreen(settingsRepository: com.gyrolink.app.data.SettingsRepository) {
+fun GyroLinkScreen(settingsRepository: SettingsRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by settingsRepository.settingsFlow.collectAsState(initial = AppSettings())
@@ -95,6 +93,7 @@ fun GyroLinkScreen(settingsRepository: com.gyrolink.app.data.SettingsRepository)
     var localSensY by remember(settings.sensitivityY) { mutableStateOf(settings.sensitivityY) }
     var localDeadzone by remember(settings.deadzone) { mutableStateOf(settings.deadzone) }
     var localSmoothing by remember(settings.smoothing) { mutableStateOf(settings.smoothing) }
+    var calibrating by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -111,7 +110,7 @@ fun GyroLinkScreen(settingsRepository: com.gyrolink.app.data.SettingsRepository)
         ) {
             // Permissions card
             Card(colors = CardDefaults.cardColors()) {
-                Column(Modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text("Permissions", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier = Modifier.height(8.dp))
                     PermissionRow(
@@ -137,7 +136,7 @@ fun GyroLinkScreen(settingsRepository: com.gyrolink.app.data.SettingsRepository)
 
             // Service controls
             Card {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(Modifier = Modifier.padding(16.dp)) {
                     Text("Service", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
@@ -163,14 +162,15 @@ fun GyroLinkScreen(settingsRepository: com.gyrolink.app.data.SettingsRepository)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = if (serviceRunning) {
-                            if (aiming) "Status: Aiming ON" else "Status: Service running – aiming OFF"
-                        } else {
-                            "Status: Service stopped"
+                        text = when {
+                            !serviceRunning -> "Status: Service stopped"
+                            aiming -> "Status: Aiming ON"
+                            settings.holdToAim -> "Status: Hold bubble to aim"
+                            else -> "Status: Service running – aiming OFF"
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    if (serviceRunning) {
+                    if (serviceRunning && !settings.holdToAim) {
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(onClick = { GyroRuntimeState.toggleAiming() }) {
                             Text(if (aiming) "Turn Aiming OFF" else "Turn Aiming ON")
@@ -242,11 +242,12 @@ fun GyroLinkScreen(settingsRepository: com.gyrolink.app.data.SettingsRepository)
                         }
                     )
                     SwitchRow(
-                        label = "Hold-to-aim mode",
+                        label = "Hold-to-aim (press bubble)",
                         checked = settings.holdToAim,
                         onCheckedChange = { checked ->
                             scope.launch {
                                 settingsRepository.update { it.copy(holdToAim = checked) }
+                                if (checked) GyroRuntimeState.setAimingEnabled(false)
                             }
                         }
                     )
@@ -267,36 +268,65 @@ fun GyroLinkScreen(settingsRepository: com.gyrolink.app.data.SettingsRepository)
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Calibration", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Place the phone flat on a table and tap Calibrate to remove gyro drift.",
+                        "Place the phone flat and still, then tap Calibrate. Samples gyro for ~1.2 s and saves the average as bias.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(onClick = {
-                        // Simple zero-bias calibration: user holds still; we just clear bias for now.
-                        // A more advanced version would average samples for ~1 s.
-                        scope.launch {
-                            settingsRepository.setBias(0f, 0f, 0f)
-                        }
-                    }) {
-                        Text("Reset bias (Calibrate)")
+                    Button(
+                        onClick = {
+                            val engine = GyroForegroundService.sharedEngine
+                            if (engine == null) {
+                                Toast.makeText(
+                                    context,
+                                    "Start the service first, then calibrate",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                return@Button
+                            }
+                            calibrating = true
+                            Toast.makeText(context, "Hold still…", Toast.LENGTH_SHORT).show()
+                            engine.startCalibration { bx, by, bz ->
+                                scope.launch {
+                                    settingsRepository.setBias(bx, by, bz)
+                                    calibrating = false
+                                    Toast.makeText(
+                                        context,
+                                        "Calibration saved",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        },
+                        enabled = !calibrating
+                    ) {
+                        Text(if (calibrating) "Calibrating…" else "Calibrate (1.2 s)")
                     }
                     Text(
-                        "Current bias: X=${"%.4f".format(settings.biasX)} " +
-                                "Y=${"%.4f".format(settings.biasY)} " +
+                        "Bias: X=${"%.4f".format(settings.biasX)}  " +
+                                "Y=${"%.4f".format(settings.biasY)}  " +
                                 "Z=${"%.4f".format(settings.biasZ)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
 
-            // Look region (simple presets)
+            // Look region
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Look region", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Right half (default for most mobile shooters)",
+                        "Current: L=${"%.0f".format(settings.lookRegionLeft * 100)}% " +
+                                "T=${"%.0f".format(settings.lookRegionTop * 100)}% " +
+                                "R=${"%.0f".format(settings.lookRegionRight * 100)}% " +
+                                "B=${"%.0f".format(settings.lookRegionBottom * 100)}%",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Spacer(Modifier = Modifier.height(8.dp))
+                    Button(onClick = {
+                        context.startActivity(Intent(context, RegionPickerActivity::class.java))
+                    }) {
+                        Text("Draw look region on screen")
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
@@ -319,8 +349,8 @@ fun GyroLinkScreen(settingsRepository: com.gyrolink.app.data.SettingsRepository)
             }
 
             Text(
-                "Tip: Enable Accessibility + Overlay, start the service, then open your game. " +
-                        "Tap the green floating bubble to toggle aiming.",
+                "Tip: Grant Accessibility + Overlay → Start service → open your game → " +
+                        "tap (or hold) the floating bubble to aim.",
                 style = MaterialTheme.typography.bodySmall
             )
         }

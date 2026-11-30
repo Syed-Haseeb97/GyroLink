@@ -37,6 +37,12 @@ class GyroForegroundService : Service() {
         const val NOTIF_ID = 1001
         const val ACTION_STOP = "com.gyrolink.app.STOP"
         const val ACTION_TOGGLE_AIM = "com.gyrolink.app.TOGGLE_AIM"
+        const val ACTION_CALIBRATE = "com.gyrolink.app.CALIBRATE"
+
+        /** Shared engine so MainActivity can trigger calibration while service is running. */
+        @Volatile
+        var sharedEngine: GyroEngine? = null
+            private set
 
         fun start(context: Context) {
             val intent = Intent(context, GyroForegroundService::class.java)
@@ -63,6 +69,7 @@ class GyroForegroundService : Service() {
         super.onCreate()
         createNotificationChannel()
         engine = GyroEngine(this)
+        sharedEngine = engine
         GyroRuntimeState.setServiceRunning(true)
 
         settingsJob = scope.launch {
@@ -84,6 +91,7 @@ class GyroForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_TOGGLE_AIM -> GyroRuntimeState.toggleAiming()
+            ACTION_CALIBRATE -> runCalibration()
         }
 
         val notification = buildNotification()
@@ -93,6 +101,7 @@ class GyroForegroundService : Service() {
 
     override fun onDestroy() {
         engine.stop()
+        sharedEngine = null
         removeBubble()
         settingsJob?.cancel()
         scope.cancel()
@@ -101,6 +110,15 @@ class GyroForegroundService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun runCalibration() {
+        engine.startCalibration { bx, by, bz ->
+            scope.launch {
+                val repo = (application as GyroLinkApp).settingsRepository
+                repo.setBias(bx, by, bz)
+            }
+        }
+    }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -134,9 +152,16 @@ class GyroForegroundService : Service() {
         )
 
         val aiming = GyroRuntimeState.aimingEnabled.value
+        val holdMode = GyroRuntimeState.settings.value.holdToAim
+        val statusText = when {
+            aiming -> "Aiming ON – gyro active"
+            holdMode -> "Hold bubble to aim"
+            else -> "Aiming OFF – tap bubble or notification"
+        }
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("GyroLink")
-            .setContentText(if (aiming) "Aiming ON – gyro active" else "Aiming OFF – tap bubble or notification")
+            .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_notification_gyro)
             .setContentIntent(openIntent)
             .setOngoing(true)
@@ -149,7 +174,7 @@ class GyroForegroundService : Service() {
         if (bubbleView != null) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        val size = (48 * resources.displayMetrics.density).toInt()
+        val size = (52 * resources.displayMetrics.density).toInt()
         val params = WindowManager.LayoutParams(
             size, size,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -166,50 +191,63 @@ class GyroForegroundService : Service() {
         }
 
         val bubble = FrameLayout(this).apply {
-            setBackgroundColor(0xCC1B5E20.toInt())
+            setBackgroundColor(0xCC424242.toInt())
             val label = TextView(context).apply {
                 text = "G"
                 setTextColor(0xFFFFFFFF.toInt())
                 textSize = 18f
                 gravity = android.view.Gravity.CENTER
             }
-            addView(label, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            ))
+            addView(
+                label,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
         }
 
         var initialX = 0
         var initialY = 0
         var touchX = 0f
         var touchY = 0f
+        var moved = false
 
         bubble.setOnTouchListener { _, event ->
+            val holdMode = GyroRuntimeState.settings.value.holdToAim
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
                     initialY = params.y
                     touchX = event.rawX
                     touchY = event.rawY
+                    moved = false
+                    if (holdMode) {
+                        GyroRuntimeState.setAimingEnabled(true)
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = initialX + (event.rawX - touchX).toInt()
-                    params.y = initialY + (event.rawY - touchY).toInt()
+                    val dx = event.rawX - touchX
+                    val dy = event.rawY - touchY
+                    if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) {
+                        moved = true
+                    }
+                    params.x = initialX + dx.toInt()
+                    params.y = initialY + dy.toInt()
                     windowManager?.updateViewLayout(bubble, params)
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    val dx = abs(event.rawX - touchX)
-                    val dy = abs(event.rawY - touchY)
-                    if (dx < 12 && dy < 12) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (holdMode) {
+                        GyroRuntimeState.setAimingEnabled(false)
+                    } else if (!moved) {
                         // treat as click → toggle aiming
                         GyroRuntimeState.toggleAiming()
-                        // refresh notification
-                        val nm = getSystemService(NotificationManager::class.java)
-                        nm.notify(NOTIF_ID, buildNotification())
-                        updateBubbleColor(bubble)
                     }
+                    val nm = getSystemService(NotificationManager::class.java)
+                    nm.notify(NOTIF_ID, buildNotification())
+                    updateBubbleColor(bubble)
                     true
                 }
                 else -> false
@@ -248,6 +286,4 @@ class GyroForegroundService : Service() {
         }
         bubbleView = null
     }
-
-    private fun abs(v: Float) = if (v < 0) -v else v
 }
