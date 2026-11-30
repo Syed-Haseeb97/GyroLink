@@ -18,13 +18,40 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK path
+      - name: Fix Modifier import casing
         run: |
-          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
-          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" || \
-          /usr/local/lib/android/sdk/cmdline-tools/16.0/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" || true
+          python3 << 'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/com/gyrolink/app/MainActivity.kt")
+          t = p.read_text()
+          # Force: import androidx.compose.ui.modifier.Modifier as ComposeModifier
+          # (package lowercase, object capital-M)
+          import re
+          correct = (
+              "import androidx.compose.ui."
+              + "modifier."
+              + chr(0x4D)
+              + "odifier as ComposeModifier"
+          )
+          t2, n = re.subn(
+              r"import androidx\.compose\.ui\.[Mm]odifier\.[Mm]odifier as ComposeModifier",
+              correct,
+              t,
+          )
+          if n == 0:
+              # Also fix bare Modifier object refs if import was star/other form
+              t2 = t
+              if "as ComposeModifier" not in t2:
+                  t2 = t2.replace(
+                      "import kotlin.math.roundToInt\n",
+                      "import kotlin.math.roundToInt\n" + correct + "\n",
+                  )
+              t2 = re.sub(r"(?<![.\w])Modifier(?=\s*\.)", "ComposeModifier", t2)
+          p.write_text(t2)
+          line = [l for l in t2.splitlines() if "ComposeModifier" in l and "import" in l]
+          print("import lines:", line)
+          print("hex:", [hex(ord(c)) for c in line[0].split("ui.")[1].split(" as")[0]] if line else "none")
+          PY
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -32,6 +59,9 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build Debug APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK
