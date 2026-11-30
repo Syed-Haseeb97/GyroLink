@@ -7,7 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
@@ -39,7 +43,6 @@ class GyroForegroundService : Service() {
         const val ACTION_TOGGLE_AIM = "com.gyrolink.app.TOGGLE_AIM"
         const val ACTION_CALIBRATE = "com.gyrolink.app.CALIBRATE"
 
-        /** Shared engine so MainActivity can trigger calibration while service is running. */
         @Volatile
         var sharedEngine: GyroEngine? = null
             private set
@@ -64,6 +67,7 @@ class GyroForegroundService : Service() {
     private lateinit var engine: GyroEngine
     private var windowManager: WindowManager? = null
     private var bubbleView: View? = null
+    private var regionPreviewView: View? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -77,11 +81,13 @@ class GyroForegroundService : Service() {
             repo.settingsFlow.collectLatest { settings ->
                 engine.updateSettings(settings)
                 GyroRuntimeState.updateFromSettings(settings)
+                updateRegionPreview(settings.showRegionPreview)
             }
         }
 
         engine.start()
         showBubble()
+        updateRegionPreview(GyroRuntimeState.settings.value.showRegionPreview)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -94,8 +100,7 @@ class GyroForegroundService : Service() {
             ACTION_CALIBRATE -> runCalibration()
         }
 
-        val notification = buildNotification()
-        startForeground(NOTIF_ID, notification)
+        startForeground(NOTIF_ID, buildNotification())
         return START_STICKY
     }
 
@@ -103,6 +108,7 @@ class GyroForegroundService : Service() {
         engine.stop()
         sharedEngine = null
         removeBubble()
+        removeRegionPreview()
         settingsJob?.cancel()
         scope.cancel()
         GyroRuntimeState.setServiceRunning(false)
@@ -114,8 +120,7 @@ class GyroForegroundService : Service() {
     private fun runCalibration() {
         engine.startCalibration { bx, by, bz ->
             scope.launch {
-                val repo = (application as GyroLinkApp).settingsRepository
-                repo.setBias(bx, by, bz)
+                (application as GyroLinkApp).settingsRepository.setBias(bx, by, bz)
             }
         }
     }
@@ -129,8 +134,7 @@ class GyroForegroundService : Service() {
             ).apply {
                 description = getString(R.string.notification_channel_desc)
             }
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(channel)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
@@ -169,6 +173,8 @@ class GyroForegroundService : Service() {
             .addAction(0, "Stop Service", stopIntent)
             .build()
     }
+
+    // --- Floating bubble ---
 
     private fun showBubble() {
         if (bubbleView != null) return
@@ -222,17 +228,13 @@ class GyroForegroundService : Service() {
                     touchX = event.rawX
                     touchY = event.rawY
                     moved = false
-                    if (holdMode) {
-                        GyroRuntimeState.setAimingEnabled(true)
-                    }
+                    if (holdMode) GyroRuntimeState.setAimingEnabled(true)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - touchX
                     val dy = event.rawY - touchY
-                    if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) {
-                        moved = true
-                    }
+                    if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) moved = true
                     params.x = initialX + dx.toInt()
                     params.y = initialY + dy.toInt()
                     windowManager?.updateViewLayout(bubble, params)
@@ -242,11 +244,10 @@ class GyroForegroundService : Service() {
                     if (holdMode) {
                         GyroRuntimeState.setAimingEnabled(false)
                     } else if (!moved) {
-                        // treat as click → toggle aiming
                         GyroRuntimeState.toggleAiming()
                     }
-                    val nm = getSystemService(NotificationManager::class.java)
-                    nm.notify(NOTIF_ID, buildNotification())
+                    getSystemService(NotificationManager::class.java)
+                        .notify(NOTIF_ID, buildNotification())
                     updateBubbleColor(bubble)
                     true
                 }
@@ -259,15 +260,13 @@ class GyroForegroundService : Service() {
             bubbleView = bubble
             updateBubbleColor(bubble)
         } catch (_: Exception) {
-            // SYSTEM_ALERT_WINDOW not granted yet
         }
 
-        // Keep bubble color in sync with aiming state
         scope.launch {
             GyroRuntimeState.aimingEnabled.collectLatest {
                 bubbleView?.let { updateBubbleColor(it) }
-                val nm = getSystemService(NotificationManager::class.java)
-                nm.notify(NOTIF_ID, buildNotification())
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIF_ID, buildNotification())
             }
         }
     }
@@ -279,11 +278,79 @@ class GyroForegroundService : Service() {
 
     private fun removeBubble() {
         bubbleView?.let {
-            try {
-                windowManager?.removeView(it)
-            } catch (_: Exception) {
-            }
+            try { windowManager?.removeView(it) } catch (_: Exception) {}
         }
         bubbleView = null
+    }
+
+    // --- Look-region preview outline ---
+
+    private fun updateRegionPreview(show: Boolean) {
+        if (!show) {
+            removeRegionPreview()
+            return
+        }
+        if (regionPreviewView != null) {
+            regionPreviewView?.invalidate()
+            return
+        }
+        if (windowManager == null) {
+            windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        }
+
+        val preview = object : View(this) {
+            private val stroke = Paint().apply {
+                color = 0xAA4CAF50.toInt()
+                style = Paint.Style.STROKE
+                strokeWidth = 3f * resources.displayMetrics.density
+                isAntiAlias = true
+            }
+            private val fill = Paint().apply {
+                color = 0x224CAF50
+                style = Paint.Style.FILL
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val s = GyroRuntimeState.settings.value
+                val w = width.toFloat()
+                val h = height.toFloat()
+                val rect = RectF(
+                    s.lookRegionLeft * w,
+                    s.lookRegionTop * h,
+                    s.lookRegionRight * w,
+                    s.lookRegionBottom * h
+                )
+                canvas.drawRect(rect, fill)
+                canvas.drawRect(rect, stroke)
+            }
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else
+                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+
+        try {
+            windowManager?.addView(preview, params)
+            regionPreviewView = preview
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun removeRegionPreview() {
+        regionPreviewView?.let {
+            try { windowManager?.removeView(it) } catch (_: Exception) {}
+        }
+        regionPreviewView = null
     }
 }
