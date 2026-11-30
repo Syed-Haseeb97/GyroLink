@@ -18,46 +18,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Fix Modifier import casing
-        run: |
-          python3 << 'PY'
-          from pathlib import Path
-          import re
-          p = Path("app/src/main/java/com/gyrolink/app/MainActivity.kt")
-          t = p.read_text()
-          # Turn literal backslash-u004d into capital M, or rewrite the import line entirely
-          t = t.replace("\\u004d", "M").replace("\\u004D", "M")
-          t = t.replace("\\u004d", "M")  # if single-escaped in file
-          # Also handle already-written lowercase object name
-          correct = "import androidx.compose.ui.modifier." + chr(0x4D) + "odifier as ComposeModifier"
-          t2, n = re.subn(
-              r"import androidx\.compose\.ui\.modifier\.[Mm\\u0-9a-fA-F]*odifier as ComposeModifier",
-              correct,
-              t,
-          )
-          if n == 0 and "as ComposeModifier" not in t:
-              t2 = t.replace(
-                  "import kotlin.math.roundToInt\n",
-                  "import kotlin.math.roundToInt\n" + correct + "\n",
-              )
-          else:
-              t2 = t if n == 0 else t2
-          # Final hard replace of the import line by scanning
-          out = []
-          for line in t2.splitlines(True):
-              if "as ComposeModifier" in line and line.strip().startswith("import"):
-                  out.append(correct + "\n")
-              else:
-                  out.append(line)
-          t2 = "".join(out)
-          p.write_text(t2)
-          line = [l for l in t2.splitlines() if "ComposeModifier" in l and "import" in l]
-          print("import lines:", line)
-          if line:
-              part = line[0].split("ui.")[1].split(" as")[0]
-              print("hex:", [hex(ord(c)) for c in part])
-          PY
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
