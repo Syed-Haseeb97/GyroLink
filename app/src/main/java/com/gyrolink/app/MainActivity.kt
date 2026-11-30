@@ -59,7 +59,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.modifier.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +72,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.ui.modifier.modifier as ComposeModifier
 
 class MainActivity : ComponentActivity() {
 
@@ -133,7 +133,7 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
         topBar = { TopAppBar(title = { Text("GyroLink") }) }
     ) { padding ->
         Column(
-            modifier = Modifier
+            modifier = ComposeModifier
                 .fillMaxSize()
                 .padding(padding)
                 .padding(16.dp)
@@ -141,9 +141,9 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Card {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = ComposeModifier.padding(16.dp)) {
                     Text("Permissions", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = ComposeModifier.height(8.dp))
                     PermissionRow(
                         label = "Accessibility (gesture injection)",
                         granted = isAccessibilityEnabled(context),
@@ -172,17 +172,17 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
             }
 
             Card {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = ComposeModifier.padding(16.dp)) {
                     Text("Service", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = ComposeModifier.height(8.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = ComposeModifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = { GyroForegroundService.start(context) },
                             enabled = !serviceRunning,
-                            modifier = Modifier.weight(1f)
+                            modifier = ComposeModifier.weight(1f)
                         ) {
                             Icon(Icons.Default.PlayArrow, null)
                             Text(" Start")
@@ -190,13 +190,13 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                         Button(
                             onClick = { GyroForegroundService.stop(context) },
                             enabled = serviceRunning,
-                            modifier = Modifier.weight(1f)
+                            modifier = ComposeModifier.weight(1f)
                         ) {
                             Icon(Icons.Default.Stop, null)
                             Text(" Stop")
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = ComposeModifier.height(8.dp))
                     Text(
                         when {
                             !serviceRunning -> "Status: Service stopped"
@@ -206,7 +206,7 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                         }
                     )
                     if (serviceRunning && !settings.holdToAim) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = ComposeModifier.height(8.dp))
                         OutlinedButton(onClick = { GyroRuntimeState.toggleAiming() }) {
                             Text(if (aiming) "Turn Aiming OFF" else "Turn Aiming ON")
                         }
@@ -215,30 +215,30 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
             }
 
             Card {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = ComposeModifier.padding(16.dp)) {
                     Text("Sensitivity", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Tilt the phone to see the preview crosshair move. Adjust sliders until it feels right.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = ComposeModifier.height(12.dp))
 
                     Box(
-                        modifier = Modifier
+                        modifier = ComposeModifier
                             .fillMaxWidth()
                             .height(160.dp)
                             .background(Color(0xFF1A1A1A))
                             .border(1.dp, Color(0xFF333333)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
+                        Canvas(modifier = ComposeModifier.fillMaxSize()) {
                             val cx = size.width / 2
                             val cy = size.height / 2
                             drawLine(Color(0xFF444444), Offset(cx, 0f), Offset(cx, size.height), 1f)
                             drawLine(Color(0xFF444444), Offset(0f, cy), Offset(size.width, cy), 1f)
                         }
                         Box(
-                            modifier = Modifier
+                            modifier = ComposeModifier
                                 .offset {
                                     IntOffset(previewPosX.roundToInt(), previewPosY.roundToInt())
                                 }
@@ -247,7 +247,7 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = ComposeModifier.height(12.dp))
 
                     SwitchRow(
                         label = "Link X & Y sensitivity",
@@ -320,13 +320,13 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
             }
 
             Card {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = ComposeModifier.padding(16.dp)) {
                     Text("Profiles", style = MaterialTheme.typography.titleMedium)
                     Text("Active: ${settings.activeProfileName}", style = MaterialTheme.typography.bodySmall)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = ComposeModifier.height(8.dp))
                     settings.profiles.forEach { profile ->
                         Row(
-                            modifier = Modifier
+                            modifier = ComposeModifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -345,15 +345,15 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = ComposeModifier.height(8.dp))
                     OutlinedTextField(
                         value = newProfileName,
                         onValueChange = { newProfileName = it },
                         label = { Text("New profile name") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = ComposeModifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = ComposeModifier.height(4.dp))
                     Button(onClick = {
                         val name = newProfileName.trim().ifBlank { settings.activeProfileName }
                         scope.launch {
@@ -368,7 +368,7 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
             }
 
             Card {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = ComposeModifier.padding(16.dp)) {
                     SwitchRow(
                         label = "Invert Y axis",
                         checked = settings.invertY,
@@ -408,13 +408,13 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
             }
 
             Card {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = ComposeModifier.padding(16.dp)) {
                     Text("Calibration", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Place phone flat & still, then calibrate (~1.2 s).",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = ComposeModifier.height(8.dp))
                     Button(
                         onClick = {
                             val engine = GyroForegroundService.sharedEngine
@@ -444,19 +444,19 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
             }
 
             Card {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = ComposeModifier.padding(16.dp)) {
                     Text("Look region", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "L=${"%.0f".format(settings.lookRegionLeft * 100)}%  T=${"%.0f".format(settings.lookRegionTop * 100)}%  R=${"%.0f".format(settings.lookRegionRight * 100)}%  B=${"%.0f".format(settings.lookRegionBottom * 100)}%",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = ComposeModifier.height(8.dp))
                     Button(onClick = {
                         context.startActivity(Intent(context, RegionPickerActivity::class.java))
                     }) {
                         Text("Draw look region on screen")
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = ComposeModifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
                             scope.launch { settingsRepository.setLookRegion(0.55f, 0.15f, 0.95f, 0.75f) }
@@ -482,7 +482,7 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
 @Composable
 private fun PermissionRow(label: String, granted: Boolean, onClick: () -> Unit) {
     Row(
-        modifier = Modifier
+        modifier = ComposeModifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -494,7 +494,7 @@ private fun PermissionRow(label: String, granted: Boolean, onClick: () -> Unit) 
                 contentDescription = null,
                 tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
             )
-            Spacer(modifier = Modifier.padding(4.dp))
+            Spacer(modifier = ComposeModifier.padding(4.dp))
             Text(label, style = MaterialTheme.typography.bodyMedium)
         }
         if (!granted) {
@@ -506,7 +506,7 @@ private fun PermissionRow(label: String, granted: Boolean, onClick: () -> Unit) 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier
+        modifier = ComposeModifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

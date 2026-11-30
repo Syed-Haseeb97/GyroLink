@@ -18,8 +18,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Uses the Gradle action to provision Gradle directly so the repo builds
-      # cleanly even when uploaded via GitHub's web UI without a wrapper JAR.
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
