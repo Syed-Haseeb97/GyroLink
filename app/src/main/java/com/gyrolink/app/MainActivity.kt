@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier.modifier
+import androidx.compose.ui.modifier.modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -115,7 +114,6 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
     var calibrating by remember { mutableStateOf(false) }
     var newProfileName by remember { mutableStateOf("") }
 
-    // Accumulated preview position for the crosshair
     var previewPosX by remember { mutableFloatStateOf(0f) }
     var previewPosY by remember { mutableFloatStateOf(0f) }
 
@@ -123,7 +121,6 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
         previewPosX = (previewPosX + previewDx * 0.6f).coerceIn(-80f, 80f)
         previewPosY = (previewPosY + previewDy * 0.6f).coerceIn(-80f, 80f)
     }
-    // Slowly drift back to center when still
     LaunchedEffect(Unit) {
         while (isActive) {
             delay(50)
@@ -143,11 +140,10 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Permissions
             Card {
-                Column(Modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text("Permissions", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     PermissionRow(
                         label = "Accessibility (gesture injection)",
                         granted = isAccessibilityEnabled(context),
@@ -175,9 +171,8 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                 }
             }
 
-            // Service
             Card {
-                Column(Modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text("Service", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
@@ -211,7 +206,7 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                         }
                     )
                     if (serviceRunning && !settings.holdToAim) {
-                        Spacer(Modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(onClick = { GyroRuntimeState.toggleAiming() }) {
                             Text(if (aiming) "Turn Aiming OFF" else "Turn Aiming ON")
                         }
@@ -219,7 +214,6 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                 }
             }
 
-            // Sensitivity + live preview
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Sensitivity", style = MaterialTheme.typography.titleMedium)
@@ -229,7 +223,6 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                     )
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Preview box
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -238,7 +231,6 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                             .border(1.dp, Color(0xFF333333)),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Center crosshair guides
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val cx = size.width / 2
                             val cy = size.height / 2
@@ -327,14 +319,10 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                 }
             }
 
-            // Profiles
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Profiles", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Active: ${settings.activeProfileName}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text("Active: ${settings.activeProfileName}", style = MaterialTheme.typography.bodySmall)
                     Spacer(modifier = Modifier.height(8.dp))
                     settings.profiles.forEach { profile ->
                         Row(
@@ -379,7 +367,6 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                 }
             }
 
-            // Toggles
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     SwitchRow(
@@ -420,7 +407,6 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                 }
             }
 
-            // Calibration
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Calibration", style = MaterialTheme.typography.titleMedium)
@@ -433,11 +419,7 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                         onClick = {
                             val engine = GyroForegroundService.sharedEngine
                             if (engine == null) {
-                                Toast.makeText(
-                                    context,
-                                    "Start the service first",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                Toast.makeText(context, "Start the service first", Toast.LENGTH_SHORT).show()
                                 return@Button
                             }
                             calibrating = true
@@ -446,8 +428,7 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                                 scope.launch {
                                     settingsRepository.setBias(bx, by, bz)
                                     calibrating = false
-                                    Toast.makeText(context, "Calibration saved", Toast.LENGTH_SHORT)
-                                        .show()
+                                    Toast.makeText(context, "Calibration saved", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -456,26 +437,20 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                         Text(if (calibrating) "Calibrating…" else "Calibrate (1.2 s)")
                     }
                     Text(
-                        "Bias: X=${"%.4f".format(settings.biasX)}  " +
-                                "Y=${"%.4f".format(settings.biasY)}  " +
-                                "Z=${"%.4f".format(settings.biasZ)}",
+                        "Bias: X=${"%.4f".format(settings.biasX)}  Y=${"%.4f".format(settings.biasY)}  Z=${"%.4f".format(settings.biasZ)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
 
-            // Look region
             Card {
-                Column(Modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text("Look region", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "L=${"%.0f".format(settings.lookRegionLeft * 100)}%  " +
-                                "T=${"%.0f".format(settings.lookRegionTop * 100)}%  " +
-                                "R=${"%.0f".format(settings.lookRegionRight * 100)}%  " +
-                                "B=${"%.0f".format(settings.lookRegionBottom * 100)}%",
+                        "L=${"%.0f".format(settings.lookRegionLeft * 100)}%  T=${"%.0f".format(settings.lookRegionTop * 100)}%  R=${"%.0f".format(settings.lookRegionRight * 100)}%  B=${"%.0f".format(settings.lookRegionBottom * 100)}%",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Spacer(Modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Button(onClick = {
                         context.startActivity(Intent(context, RegionPickerActivity::class.java))
                     }) {
@@ -484,19 +459,13 @@ fun GyroLinkScreen(settingsRepository: SettingsRepository) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
-                            scope.launch {
-                                settingsRepository.setLookRegion(0.55f, 0.15f, 0.95f, 0.75f)
-                            }
+                            scope.launch { settingsRepository.setLookRegion(0.55f, 0.15f, 0.95f, 0.75f) }
                         }) { Text("Right") }
                         OutlinedButton(onClick = {
-                            scope.launch {
-                                settingsRepository.setLookRegion(0.05f, 0.15f, 0.45f, 0.75f)
-                            }
+                            scope.launch { settingsRepository.setLookRegion(0.05f, 0.15f, 0.45f, 0.75f) }
                         }) { Text("Left") }
                         OutlinedButton(onClick = {
-                            scope.launch {
-                                settingsRepository.setLookRegion(0.1f, 0.1f, 0.9f, 0.9f)
-                            }
+                            scope.launch { settingsRepository.setLookRegion(0.1f, 0.1f, 0.9f, 0.9f) }
                         }) { Text("Full") }
                     }
                 }
@@ -523,8 +492,7 @@ private fun PermissionRow(label: String, granted: Boolean, onClick: () -> Unit) 
             Icon(
                 imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.Warning,
                 contentDescription = null,
-                tint = if (granted) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.error
+                tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
             )
             Spacer(modifier = Modifier.padding(4.dp))
             Text(label, style = MaterialTheme.typography.bodyMedium)
